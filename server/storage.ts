@@ -26,12 +26,16 @@ export interface IStorage {
   getTenant(id: string): Promise<Tenant | undefined>;
   getTenantBySlug(slug: string): Promise<Tenant | undefined>;
   createTenant(tenant: InsertTenant): Promise<Tenant>;
+  getAllTenants(): Promise<Tenant[]>;
 
   // User operations
   getUser(id: string): Promise<User | undefined>;
   getUserByEmail(email: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
+  updateUserLastLogin(userId: string): Promise<void>;
   getUsersByTenant(tenantId: string): Promise<User[]>;
+  getAllUsers(): Promise<User[]>;
+  createSuperAdmin(email: string, passwordHash: string): Promise<User>;
 
   // Bot operations
   getBot(id: string): Promise<Bot | undefined>;
@@ -122,6 +126,31 @@ export class DbStorage implements IStorage {
 
   async createUser(user: InsertUser): Promise<User> {
     const result = await db.insert(schema.users).values(user).returning();
+    return result[0];
+  }
+
+  async updateUserLastLogin(userId: string): Promise<void> {
+    await db.update(schema.users)
+      .set({ lastLogin: new Date() })
+      .where(eq(schema.users.id, userId));
+  }
+
+  async getAllTenants(): Promise<Tenant[]> {
+    return await db.select().from(schema.tenants).orderBy(asc(schema.tenants.createdAt));
+  }
+
+  async getAllUsers(): Promise<User[]> {
+    return await db.select().from(schema.users).orderBy(asc(schema.users.createdAt));
+  }
+
+  async createSuperAdmin(email: string, passwordHash: string): Promise<User> {
+    const result = await db.insert(schema.users).values({
+      email,
+      passwordHash,
+      role: 'super_admin',
+      isActive: true,
+      tenantId: null, // Super admin doesn't belong to any tenant
+    }).returning();
     return result[0];
   }
 

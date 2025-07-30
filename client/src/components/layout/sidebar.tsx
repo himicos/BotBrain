@@ -12,20 +12,26 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/hooks/use-auth';
+import { useLanguage } from '@/contexts/language';
+import { LanguageSelector } from '@/components/language-selector';
 
-const navigation = [
-  { name: 'Dashboard', href: '/', icon: BarChart3 },
-  { name: 'Bot Management', href: '/bots', icon: Bot },
-  { name: 'Knowledge Base', href: '/knowledge', icon: Brain },
-  { name: 'Conversations', href: '/conversations', icon: MessageSquare },
-  { name: 'Escalations', href: '/escalations', icon: AlertTriangle },
-  { name: 'Prompt Config', href: '/prompts', icon: Edit },
-  { name: 'Settings', href: '/settings', icon: Settings },
-];
+function getNavigation(t: (key: string) => string) {
+  return [
+    { name: t('nav.dashboard'), href: '/', icon: BarChart3 },
+    { name: t('nav.bots'), href: '/bots', icon: Bot },
+    { name: t('nav.knowledge'), href: '/knowledge', icon: Brain },
+    { name: t('nav.conversations'), href: '/conversations', icon: MessageSquare },
+    { name: t('nav.escalations'), href: '/escalations', icon: AlertTriangle },
+    { name: t('nav.prompts'), href: '/prompts', icon: Edit },
+    { name: t('nav.settings'), href: '/settings', icon: Settings },
+  ];
+}
 
 export function Sidebar() {
   const [location] = useLocation();
   const { user, logout } = useAuth();
+  const { t } = useLanguage();
+  const navigation = getNavigation(t);
 
   return (
     <div className="w-64 bg-white border-r border-slate-200 flex flex-col">
@@ -59,6 +65,11 @@ export function Sidebar() {
         })}
       </nav>
 
+      {/* Language Selector */}
+      <div className="px-4 py-2 border-t border-slate-200">
+        <LanguageSelector />
+      </div>
+
       {/* User Profile */}
       <div className="px-4 py-4 border-t border-slate-200">
         <div className="flex items-center gap-3">
@@ -78,6 +89,15 @@ export function Sidebar() {
             <LogOut className="w-4 h-4" />
           </Button>
         </div>
+        <Button 
+          variant="outline" 
+          size="sm" 
+          onClick={logout}
+          className="w-full mt-2"
+        >
+          <LogOut className="w-4 h-4 mr-2" />
+          {t('nav.logout')}
+        </Button>
       </div>
     </div>
   );

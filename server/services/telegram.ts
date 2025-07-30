@@ -133,8 +133,11 @@ export class TelegramService implements TelegramWebhookHandler {
         return;
       }
 
-      // For MVP, simple echo response - would integrate with RAG service here
-      const response = `I received your message: "${text}". This is a test response from the AI support bot.`;
+      // Detect language (simple heuristic)
+      const isRussian = this.detectRussianText(text);
+      
+      // Generate intelligent response based on language and content
+      const response = await this.generateResponse(text, isRussian, promptConfig);
 
       // Save assistant message
       await storage.createMessage({
@@ -142,7 +145,7 @@ export class TelegramService implements TelegramWebhookHandler {
         conversationId: conversation.id,
         role: 'assistant',
         text: response,
-        rawPayload: { generated: true },
+        rawPayload: { generated: true, language: isRussian ? 'ru' : 'en' },
       });
 
       // Send response
@@ -150,7 +153,69 @@ export class TelegramService implements TelegramWebhookHandler {
 
     } catch (error) {
       console.error('Error processing message:', error);
+      
+      // Send error message in appropriate language
+      const isRussian = this.detectRussianText(text);
+      const errorMsg = isRussian 
+        ? 'Извините, произошла техническая ошибка. Пожалуйста, попробуйте еще раз.'
+        : 'Sorry, there was a technical issue. Please try again.';
+      
+      await this.sendMessage(bot.telegramBotToken, parseInt(conversation.chatId), errorMsg);
     }
+  }
+
+  private detectRussianText(text: string): boolean {
+    // Check for Cyrillic characters
+    const cyrillicPattern = /[\u0400-\u04FF]/;
+    return cyrillicPattern.test(text);
+  }
+
+  private async generateResponse(userMessage: string, isRussian: boolean, promptConfig: any): Promise<string> {
+    const lowerMessage = userMessage.toLowerCase();
+    
+    // Common greeting patterns
+    const greetings = isRussian 
+      ? ['привет', 'здравствуйте', 'добрый', 'начать', '/start']
+      : ['hello', 'hi', 'hey', 'start', '/start', 'good morning', 'good afternoon'];
+    
+    // Help/support keywords
+    const helpKeywords = isRussian
+      ? ['помощь', 'поддержка', 'проблема', 'ошибка', 'не работает', 'вопрос']
+      : ['help', 'support', 'problem', 'issue', 'error', 'not working', 'question'];
+    
+    // Payment/billing keywords that should escalate
+    const escalationKeywords = isRussian
+      ? ['оплата', 'деньги', 'возврат', 'счет', 'платеж', 'billing', 'payment']
+      : ['payment', 'billing', 'refund', 'money', 'charge', 'invoice'];
+
+    // Check for escalation triggers
+    const shouldEscalate = escalationKeywords.some(keyword => lowerMessage.includes(keyword));
+    
+    if (shouldEscalate) {
+      return isRussian 
+        ? 'Я передаю ваш вопрос специалисту по платежам, который свяжется с вами в ближайшее время. Пожалуйста, опишите вашу проблему подробнее.'
+        : 'I\'m connecting you with a billing specialist who will assist you shortly. Please describe your issue in more detail.';
+    }
+
+    // Handle greetings
+    if (greetings.some(greeting => lowerMessage.includes(greeting))) {
+      const brandName = promptConfig.style?.brand || 'Support';
+      return isRussian 
+        ? `Привет! Я ИИ-помощник службы поддержки ${brandName}. Как я могу вам помочь сегодня?`
+        : `Hello! I'm the ${brandName} AI support assistant. How can I help you today?`;
+    }
+
+    // Handle help requests
+    if (helpKeywords.some(keyword => lowerMessage.includes(keyword))) {
+      return isRussian 
+        ? 'Я здесь, чтобы помочь! Пожалуйста, опишите вашу проблему подробнее, и я постараюсь найти решение.'
+        : 'I\'m here to help! Please describe your issue in more detail, and I\'ll try to find a solution.';
+    }
+
+    // Default intelligent response
+    return isRussian 
+      ? `Спасибо за ваше сообщение! Я понял, что вы спрашиваете о: "${userMessage}". Это тестовый ответ от ИИ-бота поддержки. Если вам нужна дополнительная помощь, пожалуйста, опишите вашу проблему подробнее.`
+      : `Thank you for your message! I understand you're asking about: "${userMessage}". This is a test response from the AI support bot. If you need additional help, please describe your issue in more detail.`;
   }
 }
 

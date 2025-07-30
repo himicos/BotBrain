@@ -4,9 +4,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Bot } from 'lucide-react';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Bot, Globe } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
+import { useLanguage } from '@/contexts/language';
 
 export default function Login() {
   const [isLoading, setIsLoading] = useState(false);
@@ -14,6 +16,7 @@ export default function Login() {
   const [registerData, setRegisterData] = useState({ email: '', password: '', tenantName: '' });
   const { login, register } = useAuth();
   const { toast } = useToast();
+  const { t, language, setLanguage } = useLanguage();
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -22,8 +25,8 @@ export default function Login() {
       await login(loginData.email, loginData.password);
     } catch (error) {
       toast({
-        title: 'Login failed',
-        description: 'Invalid email or password',
+        title: t('auth.login_failed'),
+        description: t('auth.invalid_credentials'),
         variant: 'destructive',
       });
     } finally {
@@ -37,9 +40,10 @@ export default function Login() {
     try {
       await register(registerData.email, registerData.password, registerData.tenantName);
     } catch (error) {
+      console.error('Registration error:', error);
       toast({
-        title: 'Registration failed',
-        description: 'Unable to create account',
+        title: t('auth.registration_failed'),
+        description: t('auth.unable_to_create_account'),
         variant: 'destructive',
       });
     } finally {
@@ -51,8 +55,20 @@ export default function Login() {
     <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
       <Card className="w-full max-w-md">
         <CardHeader className="text-center">
-          <div className="w-12 h-12 bg-blue-600 rounded-lg flex items-center justify-center mx-auto mb-4">
-            <Bot className="w-6 h-6 text-white" />
+          <div className="flex justify-between items-start mb-4">
+            <div></div>
+            <div className="w-12 h-12 bg-blue-600 rounded-lg flex items-center justify-center mx-auto">
+              <Bot className="w-6 h-6 text-white" />
+            </div>
+            <Select value={language} onValueChange={(value: 'en' | 'ru') => setLanguage(value)}>
+              <SelectTrigger className="w-16 h-8">
+                <Globe className="w-4 h-4" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="en">EN</SelectItem>
+                <SelectItem value="ru">RU</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <CardTitle className="text-2xl">TelegramAI Support</CardTitle>
           <p className="text-slate-600">Multi-tenant AI support platform</p>
@@ -60,14 +76,14 @@ export default function Login() {
         <CardContent>
           <Tabs defaultValue="login" className="w-full">
             <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="login">Login</TabsTrigger>
-              <TabsTrigger value="register">Register</TabsTrigger>
+              <TabsTrigger value="login">{t('auth.login')}</TabsTrigger>
+              <TabsTrigger value="register">{t('auth.register')}</TabsTrigger>
             </TabsList>
             
             <TabsContent value="login">
               <form onSubmit={handleLogin} className="space-y-4">
                 <div>
-                  <Label htmlFor="email">Email</Label>
+                  <Label htmlFor="email">{t('auth.email')}</Label>
                   <Input
                     id="email"
                     type="email"
@@ -77,7 +93,7 @@ export default function Login() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="password">Password</Label>
+                  <Label htmlFor="password">{t('auth.password')}</Label>
                   <Input
                     id="password"
                     type="password"
@@ -87,7 +103,7 @@ export default function Login() {
                   />
                 </div>
                 <Button type="submit" className="w-full" disabled={isLoading}>
-                  {isLoading ? 'Signing in...' : 'Sign In'}
+                  {isLoading ? t('auth.signing_in') : t('auth.signin')}
                 </Button>
               </form>
             </TabsContent>
@@ -95,7 +111,7 @@ export default function Login() {
             <TabsContent value="register">
               <form onSubmit={handleRegister} className="space-y-4">
                 <div>
-                  <Label htmlFor="tenant-name">Company Name</Label>
+                  <Label htmlFor="tenant-name">{t('auth.company_name')}</Label>
                   <Input
                     id="tenant-name"
                     value={registerData.tenantName}
@@ -105,7 +121,7 @@ export default function Login() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="reg-email">Email</Label>
+                  <Label htmlFor="reg-email">{t('auth.email')}</Label>
                   <Input
                     id="reg-email"
                     type="email"
@@ -115,7 +131,7 @@ export default function Login() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="reg-password">Password</Label>
+                  <Label htmlFor="reg-password">{t('auth.password')}</Label>
                   <Input
                     id="reg-password"
                     type="password"
@@ -125,7 +141,7 @@ export default function Login() {
                   />
                 </div>
                 <Button type="submit" className="w-full" disabled={isLoading}>
-                  {isLoading ? 'Creating account...' : 'Create Account'}
+                  {isLoading ? t('auth.creating_account') : t('auth.create_account')}
                 </Button>
               </form>
             </TabsContent>

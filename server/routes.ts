@@ -30,6 +30,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
     next();
   };
 
+  const requireSuperAdmin = async (req: any, res: any, next: any) => {
+    if (!req.session?.userId) {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
+    const user = await storage.getUser(req.session.userId);
+    if (!user || user.role !== 'super_admin') {
+      return res.status(403).json({ error: 'Super admin access required' });
+    }
+    next();
+  };
+
   // Auth routes
   app.post('/api/auth/register', async (req, res) => {
     try {
@@ -55,6 +66,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         email,
         passwordHash,
         role: 'admin',
+        isActive: true,
       });
 
       // Create default prompt config
@@ -94,6 +106,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!validPassword) {
         return res.status(401).json({ error: 'Invalid credentials' });
       }
+
+      // Update last login
+      await storage.updateUserLastLogin(user.id);
 
       req.session.userId = user.id;
       req.session.tenantId = user.tenantId;
@@ -372,6 +387,60 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(500).json({ error: 'Failed to send agent reply' });
     }
   });
+
+  // Super admin routes
+  app.post('/api/admin/setup', async (req, res) => {
+    try {
+      const { email, password } = req.body;
+      
+      // Check if super admin already exists
+      const existingSuperAdmin = await storage.getUserByEmail(email);
+      if (existingSuperAdmin) {
+        return res.status(400).json({ error: 'Super admin already exists' });
+      }
+
+      const passwordHash = await bcrypt.hash(password, 12);
+      const superAdmin = await storage.createSuperAdmin(email, passwordHash);
+      
+      res.json({ message: 'Super admin created successfully', adminId: superAdmin.id });
+    } catch (error) {
+      console.error('Super admin setup error:', error);
+      res.status(500).json({ error: 'Failed to create super admin' });
+    }
+  });
+
+  app.get('/api/admin/tenants', requireSuperAdmin, async (req, res) => {
+    try {
+      const tenants = await storage.getAllTenants();
+      res.json(tenants);
+    } catch (error) {
+      res.status(500).json({ error: 'Failed to get tenants' });
+    }
+  });
+
+  app.get('/api/admin/users', requireSuperAdmin, async (req, res) => {
+    try {
+      const users = await storage.getAllUsers();
+      res.json(users);
+    } catch (error) {
+      res.status(500).json({ error: 'Failed to get users' });
+    }
+  });
+
+  // Initialize default super admin if none exists
+  setTimeout(async () => {
+    try {
+      const existingSuperAdmin = await storage.getUserByEmail('admin@telegram-ai-support.com');
+      if (!existingSuperAdmin) {
+        const passwordHash = await bcrypt.hash('admin123456', 12);
+        await storage.createSuperAdmin('admin@telegram-ai-support.com', passwordHash);
+        console.log('🔐 Default super admin created: admin@telegram-ai-support.com / admin123456');
+        console.log('⚠️ Please change the password after first login!');
+      }
+    } catch (error) {
+      console.error('Failed to create default super admin:', error);
+    }
+  }, 1000);
 
   const httpServer = createServer(app);
   return httpServer;
