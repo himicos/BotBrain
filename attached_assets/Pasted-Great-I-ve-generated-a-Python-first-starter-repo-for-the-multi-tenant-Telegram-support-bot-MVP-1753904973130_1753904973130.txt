@@ -1,0 +1,127 @@
+Great — I’ve generated a **Python-first starter repo** for the multi‑tenant Telegram support bot MVP (FastAPI + aiogram + SQLAlchemy + pgvector‑ready RAG stubs). You can download it here:
+
+**[Download the project (ZIP)](sandbox:/mnt/data/telegram-ai-support-python.zip)**
+
+### What’s inside
+
+```
+telegram-ai-support-python/
+├─ README.md                         # Setup & usage
+├─ docker-compose.yml                # Postgres 16 with pgvector
+└─ backend/
+   ├─ requirements.txt               # FastAPI, aiogram, SQLAlchemy, pgvector, etc.
+   ├─ .env.example                   # Env vars template
+   ├─ manage.py                      # CLI: init-db, create-tenant, add-bot, ingest-telegram, ingest-url, set-webhook
+   └─ app/
+      ├─ main.py                     # FastAPI app + /telegram/webhook/{bot_id} (webhook)
+      ├─ config.py                   # Reads .env
+      ├─ db.py                       # SQLAlchemy engine + init_db()
+      ├─ models.py                   # Tenants, Bots, Conversations, Messages, Knowledge, Chunks, PromptConfig...
+      ├─ schemas.py                  # Pydantic schemas (dev helpers)
+      ├─ rag/
+      │  ├─ prompts.py               # Master prompt text
+      │  ├─ embeddings.py            # Embedding stub (replace with your provider)
+      │  ├─ llm.py                   # LLM stub (replace with your provider)
+      │  └─ retrieval.py             # Retrieval (pgvector-ready; simple MVP fallback)
+      └─ telegram/
+         ├─ orchestrator.py          # RAG assembly, confidence -> escalate, reply routing
+         ├─ escalation.py            # Notify support group (hook up later)
+         └─ bot.py                   # getMe + setWebhook helpers
+```
+
+### Quick start (local)
+
+1. **Start Postgres + pgvector**
+
+```bash
+docker compose up -d
+```
+
+2. **Install backend deps**
+
+```bash
+cd backend
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env  # then edit as needed
+```
+
+3. **Init DB & create your first tenant and bot**
+
+```bash
+python manage.py init-db
+python manage.py create-tenant --name "AcmeVPN"
+python manage.py add-bot --tenant "AcmeVPN" --token "<TELEGRAM_BOT_TOKEN>" --mode showcase
+python manage.py list-bots   # get the bot id and username
+```
+
+4. **Run the API**
+
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+5. **Expose a public URL and set the webhook**
+
+```bash
+# e.g., using ngrok or your reverse proxy
+python manage.py set-webhook --bot "<TELEGRAM_BOT_TOKEN>" --url "https://<public-host>/telegram/webhook/<bot_id>"
+```
+
+> The webhook endpoint accepts an optional `x-webhook-secret` header (configure `WEBHOOK_SECRET` in `.env`).
+
+### Ingesting knowledge
+
+* **Telegram export (JSON):**
+
+```bash
+python manage.py ingest-telegram --tenant "AcmeVPN" --file /path/to/telegram_export.json
+```
+
+* **Website/FAQ single URL:**
+
+```bash
+python manage.py ingest-url --tenant "AcmeVPN" --url "https://example.com/faq"
+```
+
+> The ingestion pipeline chunks content, creates placeholder embeddings (stub), and stores them per tenant. Replace the stub with your real embedding provider in `app/rag/embeddings.py`.
+
+### Lean prompt infra
+
+* Master system prompt lives in `app/rag/prompts.py` (the friendly, serious, no‑emoji voice).
+* Per‑tenant configuration can live in `PromptConfig` (table already defined); the MVP pulls the tenant name for `{BRAND}` and uses retrieval snippets. You can expand `PromptConfig.style` to hold YAML params (thresholds, keywords, etc.) and read them in `orchestrator.py`.
+
+### Human handoff
+
+* The orchestrator emits an `<ESCALATE .../>` tag (from the model) → marks the conversation as `handoff`.
+* Wire `app/telegram/escalation.py` to post summaries into your **Telegram support group** (`TELEGRAM_SUPPORT_GROUP_ID` in `.env`, or per-tenant field later) and relay agent replies back. The scaffolding is ready; you’ll just call `notify_support_group(...)` where needed.
+
+### Where you’ll plug in your AI
+
+* **Embeddings:** `app/rag/embeddings.py` → implement your call (e.g., OpenAI/Azure/self‑hosted).
+
+  * Update `Vector(1536)` in `models.py` to match your embedding dimension.
+  * Update retrieval in `app/rag/retrieval.py` to compute query embeddings and use `ORDER BY Chunk.embedding <-> :query_embedding LIMIT k` (pgvector operator).
+
+* **Generations:** `app/rag/llm.py` → implement your chat/completions call. Return `{ "content": "...", "finish_reason": "stop" }`. The system looks for `<ESCALATE .../>` to trigger handoff.
+
+### Notes on replying to users
+
+Right now the webhook handler logs messages and returns JSON (200). For a production Telegram webhook, you’ll typically **call `sendMessage`** to reply immediately. You can:
+
+* Add a small helper using `aiogram.Bot(token=b.token).send_message(chat_id, text)` directly in `/telegram/webhook/{bot_id}` after `handle_text(...)`, or
+* Run a small **outbound queue worker** (recommended later) that sends replies and handles retries/rate limits.
+
+### Frontend
+
+You asked for a “little frontend” with login and bot/knowledge management, styled with **21st.dev**. I kept this repo backend‑focused to get you moving now; I can add a Next.js admin (with NextAuth + 21st.dev components) as a follow‑up scaffold if you want me to bundle it too.
+
+---
+
+## Next steps / options
+
+* **Confirm your AI provider(s)** (models for embeddings + chat) and I’ll wire the calls.
+* **Do you want me to add the Next.js admin** (auth, bot settings, knowledge uploads, prompt editor, convo viewer) with 21st.dev UI now?
+* **Escalation workflow**: confirm if Telegram support group is the first target, or do you prefer email/webhook integration (e.g., to a helpdesk)?
+
+If you share your choices, I can regenerate the repo with those providers and a basic admin UI.
