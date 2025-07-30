@@ -23,10 +23,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
   }));
 
   // Auth middleware
-  const requireAuth = (req: any, res: any, next: any) => {
+  const requireAuth = async (req: any, res: any, next: any) => {
     if (!req.session?.userId) {
       return res.status(401).json({ error: 'Authentication required' });
     }
+    
+    // Get user and attach to request
+    const user = await storage.getUser(req.session.userId);
+    if (!user) {
+      return res.status(401).json({ error: 'User not found' });
+    }
+    
+    req.user = user;
+    req.tenantId = user.tenantId;
     next();
   };
 
@@ -168,11 +177,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post('/api/bots', requireAuth, async (req, res) => {
+  app.post('/api/bots', requireAuth, async (req: any, res) => {
     try {
+      // For super admin without tenantId, they need to specify one
+      const tenantId = req.user.tenantId || req.body.tenantId;
+      
+      if (!tenantId) {
+        return res.status(400).json({ error: 'Tenant ID required' });
+      }
+
       const botData = schema.insertBotSchema.parse({
         ...req.body,
-        tenantId: req.session.tenantId,
+        tenantId,
       });
 
       // Validate bot token
