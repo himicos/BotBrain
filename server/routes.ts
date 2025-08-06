@@ -120,7 +120,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await storage.updateUserLastLogin(user.id);
 
       req.session.userId = user.id;
-      req.session.tenantId = user.tenantId;
+      req.session.tenantId = user.tenantId || undefined;
 
       res.json({ user: { id: user.id, email: user.email, tenantId: user.tenantId } });
     } catch (error) {
@@ -137,7 +137,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get('/api/me', requireAuth, async (req, res) => {
     try {
-      const user = await storage.getUser(req.session.userId);
+      const user = await storage.getUser(req.session.userId!);
       if (!user) {
         return res.status(404).json({ error: 'User not found' });
       }
@@ -167,10 +167,45 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Support group webhook for escalation replies
+  app.post('/api/telegram/support-webhook', async (req, res) => {
+    try {
+      const update = req.body;
+
+      // Verify webhook secret if provided
+      const secretToken = req.headers['x-telegram-bot-api-secret-token'];
+      if (process.env.WEBHOOK_SECRET && secretToken !== process.env.WEBHOOK_SECRET) {
+        return res.status(401).json({ error: 'Invalid secret token' });
+      }
+
+      // Handle support group messages
+      if (update.message?.text) {
+        const text = update.message.text.trim();
+        
+        // Check if this is an escalation reply
+        const replyMatch = text.match(/^#reply\s+(\w+)\s+(.+)$/i);
+        if (replyMatch) {
+          const [, chatId, agentMessage] = replyMatch;
+          
+          // Find conversation by chat ID
+          const conversation = await storage.getConversationByChatId(chatId);
+          if (conversation) {
+            await escalationService.handleAgentReply(conversation.id, agentMessage);
+          }
+        }
+      }
+
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('Support webhook error:', error);
+      res.status(500).json({ error: 'Support webhook processing failed' });
+    }
+  });
+
   // Bot management
   app.get('/api/bots', requireAuth, async (req, res) => {
     try {
-      const bots = await storage.getBotsByTenant(req.session.tenantId);
+      const bots = await storage.getBotsByTenant(req.session.tenantId!);
       res.json(bots);
     } catch (error) {
       res.status(500).json({ error: 'Failed to get bots' });
@@ -212,7 +247,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { url } = req.body;
 
       const bot = await storage.getBot(id);
-      if (!bot || bot.tenantId !== req.session.tenantId) {
+      if (!bot || bot.tenantId !== req.session.tenantId!) {
         return res.status(404).json({ error: 'Bot not found' });
       }
 
@@ -226,7 +261,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Knowledge management
   app.get('/api/knowledge', requireAuth, async (req, res) => {
     try {
-      const sources = await storage.getKnowledgeSourcesByTenant(req.session.tenantId);
+      const sources = await storage.getKnowledgeSourcesByTenant(req.session.tenantId!);
       res.json(sources);
     } catch (error) {
       res.status(500).json({ error: 'Failed to get knowledge sources' });
@@ -236,7 +271,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post('/api/knowledge/telegram-export', requireAuth, async (req, res) => {
     try {
       const { fileName, data } = req.body;
-      await knowledgeService.ingestTelegramExport(req.session.tenantId, fileName, data);
+      await knowledgeService.ingestTelegramExport(req.session.tenantId!, fileName, data);
       res.json({ success: true });
     } catch (error) {
       console.error('Telegram export error:', error);
@@ -247,7 +282,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post('/api/knowledge/website', requireAuth, async (req, res) => {
     try {
       const { url } = req.body;
-      await knowledgeService.ingestWebsite(req.session.tenantId, url);
+      await knowledgeService.ingestWebsite(req.session.tenantId!, url);
       res.json({ success: true });
     } catch (error) {
       console.error('Website ingestion error:', error);
@@ -258,7 +293,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post('/api/knowledge/document', requireAuth, async (req, res) => {
     try {
       const { fileName, content } = req.body;
-      await knowledgeService.ingestDocument(req.session.tenantId, fileName, content);
+      await knowledgeService.ingestDocument(req.session.tenantId!, fileName, content);
       res.json({ success: true });
     } catch (error) {
       console.error('Document ingestion error:', error);
@@ -266,10 +301,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.delete('/api/knowledge/:id', requireAuth, async (req, res) => {
+    try {
+      const { id } = req.params;
+      
+      // Check if knowledge source exists and belongs to tenant
+      const source = await storage.getKnowledgeSource(id);
+      if (!source || source.tenantId !== req.session.tenantId!) {
+        return res.status(404).json({ error: 'Knowledge source not found' });
+      }
+      
+      await storage.deleteKnowledgeSource(id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error('Knowledge source deletion error:', error);
+      res.status(500).json({ error: 'Failed to delete knowledge source' });
+    }
+  });
+
   // Conversations
   app.get('/api/conversations', requireAuth, async (req, res) => {
     try {
-      const conversations = await storage.getConversationsByTenant(req.session.tenantId);
+      const conversations = await storage.getConversationsByTenant(req.session.tenantId!);
       res.json(conversations);
     } catch (error) {
       res.status(500).json({ error: 'Failed to get conversations' });
@@ -281,7 +334,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { id } = req.params;
       const conversation = await storage.getConversation(id);
       
-      if (!conversation || conversation.tenantId !== req.session.tenantId) {
+      if (!conversation || conversation.tenantId !== req.session.tenantId!) {
         return res.status(404).json({ error: 'Conversation not found' });
       }
 
@@ -295,7 +348,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Prompt configuration
   app.get('/api/prompts', requireAuth, async (req, res) => {
     try {
-      const configs = await storage.getPromptConfigsByTenant(req.session.tenantId);
+      const configs = await storage.getPromptConfigsByTenant(req.session.tenantId!);
       res.json(configs);
     } catch (error) {
       res.status(500).json({ error: 'Failed to get prompt configs' });
@@ -306,7 +359,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const configData = schema.insertPromptConfigSchema.parse({
         ...req.body,
-        tenantId: req.session.tenantId,
+        tenantId: req.session.tenantId!,
       });
 
       const config = await storage.createPromptConfig(configData);
@@ -323,7 +376,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const updates = req.body;
 
       const existing = await storage.getPromptConfig(id);
-      if (!existing || existing.tenantId !== req.session.tenantId) {
+      if (!existing || existing.tenantId !== req.session.tenantId!) {
         return res.status(404).json({ error: 'Prompt config not found' });
       }
 
@@ -337,7 +390,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // API keys
   app.get('/api/api-keys', requireAuth, async (req, res) => {
     try {
-      const keys = await storage.getApiKeysByTenant(req.session.tenantId);
+      const keys = await storage.getApiKeysByTenant(req.session.tenantId!);
       // Don't return the actual keys
       const safeKeys = keys.map(key => ({
         ...key,
@@ -354,7 +407,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { name, provider, key } = req.body;
       
       const apiKey = await storage.createApiKey({
-        tenantId: req.session.tenantId,
+        tenantId: req.session.tenantId!,
         name,
         provider,
         keyEncrypted: await encryptText(key),
@@ -370,7 +423,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Statistics
   app.get('/api/stats', requireAuth, async (req, res) => {
     try {
-      const stats = await storage.getTenantStats(req.session.tenantId);
+      const stats = await storage.getTenantStats(req.session.tenantId!);
       res.json(stats);
     } catch (error) {
       res.status(500).json({ error: 'Failed to get statistics' });
@@ -443,15 +496,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Initialize default super admin if none exists
+  // Initialize default super admin if none exists (development only)
   setTimeout(async () => {
     try {
       const existingSuperAdmin = await storage.getUserByEmail('admin@telegram-ai-support.com');
-      if (!existingSuperAdmin) {
+      if (!existingSuperAdmin && process.env.NODE_ENV !== 'production') {
         const passwordHash = await bcrypt.hash('admin123456', 12);
         await storage.createSuperAdmin('admin@telegram-ai-support.com', passwordHash);
-        console.log('🔐 Default super admin created: admin@telegram-ai-support.com / admin123456');
-        console.log('⚠️ Please change the password after first login!');
+        console.log('🔐 Development super admin created: admin@telegram-ai-support.com / admin123456');
+        console.log('⚠️  This is only for development! Create admin manually in production.');
+      } else if (!existingSuperAdmin && process.env.NODE_ENV === 'production') {
+        console.log('ℹ️  No super admin found. Create one using POST /api/admin/setup');
       }
     } catch (error) {
       console.error('Failed to create default super admin:', error);

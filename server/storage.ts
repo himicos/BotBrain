@@ -48,6 +48,7 @@ export interface IStorage {
   // Conversation operations
   getConversation(id: string): Promise<Conversation | undefined>;
   getConversationsByChatId(tenantId: string, chatId: string): Promise<Conversation[]>;
+  getConversationByChatId(chatId: string): Promise<Conversation | undefined>;
   getConversationsByTenant(tenantId: string, limit?: number): Promise<Conversation[]>;
   createConversation(conversation: InsertConversation): Promise<Conversation>;
   updateConversationStatus(id: string, status: string): Promise<void>;
@@ -62,6 +63,7 @@ export interface IStorage {
   getKnowledgeSourcesByTenant(tenantId: string): Promise<KnowledgeSource[]>;
   createKnowledgeSource(source: InsertKnowledgeSource): Promise<KnowledgeSource>;
   updateKnowledgeSourceStatus(id: string, status: string): Promise<void>;
+  deleteKnowledgeSource(id: string): Promise<void>;
 
   getDocument(id: string): Promise<Document | undefined>;
   getDocumentsBySource(sourceId: string): Promise<Document[]>;
@@ -197,6 +199,14 @@ export class DbStorage implements IStorage {
     );
   }
 
+  async getConversationByChatId(chatId: string): Promise<Conversation | undefined> {
+    const result = await db.select().from(schema.conversations)
+      .where(eq(schema.conversations.chatId, chatId))
+      .orderBy(desc(schema.conversations.lastActivityAt))
+      .limit(1);
+    return result[0];
+  }
+
   async getConversationsByTenant(tenantId: string, limit = 50): Promise<Conversation[]> {
     return await db.select().from(schema.conversations)
       .where(eq(schema.conversations.tenantId, tenantId))
@@ -248,6 +258,20 @@ export class DbStorage implements IStorage {
     await db.update(schema.knowledgeSources).set({ status }).where(eq(schema.knowledgeSources.id, id));
   }
 
+  async deleteKnowledgeSource(id: string): Promise<void> {
+    // Delete associated chunks first
+    const documents = await this.getDocumentsBySource(id);
+    for (const doc of documents) {
+      await db.delete(schema.chunks).where(eq(schema.chunks.documentId, doc.id));
+    }
+    
+    // Delete associated documents
+    await db.delete(schema.documents).where(eq(schema.documents.sourceId, id));
+    
+    // Delete the knowledge source
+    await db.delete(schema.knowledgeSources).where(eq(schema.knowledgeSources.id, id));
+  }
+
   async getDocument(id: string): Promise<Document | undefined> {
     const result = await db.select().from(schema.documents).where(eq(schema.documents.id, id)).limit(1);
     return result[0];
@@ -272,9 +296,37 @@ export class DbStorage implements IStorage {
   }
 
   async searchChunks(tenantId: string, query: string, limit = 10): Promise<Chunk[]> {
-    // For now, return empty array - would need to implement actual vector search
-    // with query embedding and cosine similarity using pgvector
-    return [];
+    try {
+      // For systems without pgvector, we'll do basic similarity search in application
+      const { embeddingService } = await import('./services/embeddings');
+      
+      // Generate embedding for the query
+      const queryEmbedding = await embeddingService.generateEmbedding(query);
+      
+      // Get all chunks for the tenant (for MVP, we'll load them all)
+      // In production, this would use pgvector for efficient similarity search
+      const allChunks = await db.select().from(schema.chunks)
+        .where(eq(schema.chunks.tenantId, tenantId))
+        .limit(1000); // Reasonable limit for in-memory search
+      
+      // Compute similarities and sort
+      const chunksWithSimilarity = allChunks
+        .filter(chunk => chunk.embedding) // Only chunks with embeddings
+        .map(chunk => {
+          const chunkEmbedding = JSON.parse(chunk.embedding!);
+          const similarity = embeddingService.computeSimilarity(queryEmbedding, chunkEmbedding);
+          return { chunk, similarity };
+        })
+        .filter(item => item.similarity > 0.1) // Minimum similarity threshold
+        .sort((a, b) => b.similarity - a.similarity)
+        .slice(0, limit)
+        .map(item => item.chunk);
+      
+      return chunksWithSimilarity;
+    } catch (error) {
+      console.error('Vector search error:', error);
+      return [];
+    }
   }
 
   async getPromptConfig(id: string): Promise<PromptConfig | undefined> {

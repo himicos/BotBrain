@@ -18,10 +18,7 @@ export default function Knowledge() {
   });
 
   const deleteSourceMutation = useMutation({
-    mutationFn: async (sourceId: string) => {
-      // This would be implemented in the backend
-      throw new Error('Delete functionality not implemented yet');
-    },
+    mutationFn: (sourceId: string) => api.deleteKnowledgeSource(sourceId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['/api/knowledge'] });
       toast({

@@ -1,7 +1,13 @@
 import { randomBytes, createCipheriv, createDecipheriv, scrypt } from 'crypto';
 import { promisify } from 'util';
 
-const ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || 'default-development-key-change-in-production';
+const ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || (() => {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('ENCRYPTION_KEY environment variable is required in production');
+  }
+  console.warn('⚠️  Using default encryption key in development. Set ENCRYPTION_KEY in production!');
+  return 'default-development-key-change-in-production';
+})();
 const scryptAsync = promisify(scrypt);
 
 async function getKey(): Promise<Buffer> {

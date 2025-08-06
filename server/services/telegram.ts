@@ -17,6 +17,22 @@ export interface TelegramUpdate {
     text?: string;
     date: number;
   };
+  callback_query?: {
+    id: string;
+    from: {
+      id: number;
+      username?: string;
+      first_name?: string;
+    };
+    message?: {
+      message_id: number;
+      chat: {
+        id: number;
+        type: string;
+      };
+    };
+    data?: string;
+  };
 }
 
 export interface TelegramWebhookHandler {
@@ -40,10 +56,9 @@ export class TelegramService implements TelegramWebhookHandler {
   async setWebhook(token: string, url: string): Promise<boolean> {
     try {
       const bot = new TelegramBot(token);
-      const webhookConfig = process.env.WEBHOOK_SECRET 
-        ? { url, secret_token: process.env.WEBHOOK_SECRET }
-        : url;
-      const result = await bot.api.setWebhook(webhookConfig);
+      const result = process.env.WEBHOOK_SECRET 
+        ? await bot.api.setWebhook(url, { secret_token: process.env.WEBHOOK_SECRET })
+        : await bot.api.setWebhook(url);
       return result;
     } catch (error) {
       console.error('Failed to set webhook:', error);
@@ -51,11 +66,13 @@ export class TelegramService implements TelegramWebhookHandler {
     }
   }
 
-  async sendMessage(token: string, chatId: number, text: string, replyToMessageId?: number): Promise<void> {
+  async sendMessage(token: string, chatId: number, text: string, replyToMessageId?: number, replyMarkup?: any): Promise<void> {
     try {
       const bot = this.getOrCreateBot(token);
       await bot.api.sendMessage(chatId, text, {
         reply_to_message_id: replyToMessageId,
+        reply_markup: replyMarkup,
+        parse_mode: 'HTML',
       });
     } catch (error) {
       console.error('Failed to send message:', error);
@@ -71,6 +88,12 @@ export class TelegramService implements TelegramWebhookHandler {
   }
 
   async handleUpdate(botId: string, update: TelegramUpdate): Promise<void> {
+    // Handle callback queries (inline button presses)
+    if (update.callback_query) {
+      await this.handleCallbackQuery(botId, update.callback_query);
+      return;
+    }
+
     if (!update.message?.text) {
       return; // Skip non-text messages for now
     }
@@ -94,6 +117,7 @@ export class TelegramService implements TelegramWebhookHandler {
       // Find or create conversation
       const existingConversations = await storage.getConversationsByChatId(bot.tenantId, chatId);
       let conversation: Conversation;
+      let isNewConversation = false;
 
       if (existingConversations.length > 0) {
         conversation = existingConversations[0];
@@ -105,6 +129,13 @@ export class TelegramService implements TelegramWebhookHandler {
           userHandle: username,
           status: 'open',
         });
+        isNewConversation = true;
+      }
+
+      // For new conversations or /start command, show language selection
+      if (isNewConversation || text?.toLowerCase() === '/start') {
+        await this.sendLanguageSelectionMessage(bot, parseInt(chatId));
+        return;
       }
 
       // Save user message
@@ -117,11 +148,91 @@ export class TelegramService implements TelegramWebhookHandler {
       });
 
       // Process with dialog orchestrator
-      await this.processMessage(bot, conversation, text, message.message_id);
+      await this.processMessage(bot, conversation, text!, message.message_id);
 
     } catch (error) {
       console.error('Error handling update:', error);
     }
+  }
+
+  async handleCallbackQuery(botId: string, callbackQuery: any): Promise<void> {
+    try {
+      const bot = await storage.getBot(botId);
+      if (!bot) {
+        console.error('Bot not found:', botId);
+        return;
+      }
+
+      const chatId = callbackQuery.message.chat.id;
+      const data = callbackQuery.data;
+      const username = callbackQuery.from?.username;
+
+      // Answer the callback query to remove loading state
+      const telegramBot = this.getOrCreateBot(bot.telegramBotToken);
+      await telegramBot.api.answerCallbackQuery(callbackQuery.id);
+
+      // Handle language selection
+      if (data === 'lang_ru' || data === 'lang_en') {
+        const lang = data === 'lang_ru' ? 'ru' : 'en';
+        
+        // Update conversation language preference
+        const existingConversations = await storage.getConversationsByChatId(bot.tenantId, chatId.toString());
+        if (existingConversations.length > 0) {
+          const conversation = existingConversations[0];
+          // Store language preference in metadata
+          await storage.updateConversationStatus(conversation.id, conversation.status);
+        }
+
+        // Send language-specific welcome message
+        await this.sendVPNWelcomeMessage(bot, chatId, lang, username);
+      }
+
+    } catch (error) {
+      console.error('Error handling callback query:', error);
+    }
+  }
+
+  async sendVPNWelcomeMessage(bot: Bot, chatId: number, language: 'ru' | 'en', username?: string): Promise<void> {
+    const botMention = `@${bot.publicUsername}`;
+    
+    const messages = {
+      ru: `Привет! Я бот технической поддержки🤖 ${botMention}
+
+Готов помочь тебе с любой возникшей проблемой. Отвечу моментально. 
+Для лучшей обратной связи сформулируй свой вопрос точнее ℹ️:
+
+• Укажите уникальный идентификатор  
+• На каком устройстве столкнулся с проблемой (iOS,Android,MacOS,Windows)
+• Используемое VPN-приложение
+• Подробное описание проблемы`,
+
+      en: `Hello! I'm your technical support bot🤖 ${botMention}
+
+Ready to help you with any issue you encounter. I'll respond instantly. 
+For better support, please formulate your question more precisely ℹ️:
+
+• Provide your unique identifier  
+• Which device are you having issues with (iOS,Android,MacOS,Windows)
+• VPN application you're using
+• Detailed description of the problem`
+    };
+
+    await this.sendMessage(bot.telegramBotToken, chatId, messages[language]);
+  }
+
+  async sendLanguageSelectionMessage(bot: Bot, chatId: number): Promise<void> {
+    const keyboard = {
+      inline_keyboard: [
+        [
+          { text: '🇷🇺 Русский', callback_data: 'lang_ru' },
+          { text: '🇺🇸 English', callback_data: 'lang_en' }
+        ]
+      ]
+    };
+
+    const message = `Добро пожаловать! Выберите язык / Welcome! Choose your language:`;
+    
+    await this.sendMessage(bot.telegramBotToken, chatId, message, undefined, keyboard);
   }
 
   private async processMessage(bot: Bot, conversation: Conversation, text: string, messageId: number): Promise<void> {

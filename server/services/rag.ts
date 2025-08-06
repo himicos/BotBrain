@@ -110,10 +110,13 @@ export class RAGService {
   }
 
   async retrieveRelevantChunks(tenantId: string, query: string, limit = 6): Promise<Chunk[]> {
-    // For MVP, return empty array - would implement actual vector search here
-    // const queryEmbedding = await this.embeddingProvider.embed(query);
-    // return await storage.searchChunks(tenantId, queryEmbedding, limit);
-    return [];
+    try {
+      // Use the new vector search functionality
+      return await storage.searchChunks(tenantId, query, limit);
+    } catch (error) {
+      console.error('Failed to retrieve chunks:', error);
+      return [];
+    }
   }
 
   async generateResponse(

@@ -39,9 +39,8 @@ ${messageHistory}
 Reply with: #reply ${conversation.chatId} [your message]
         `;
 
-        // Send to support group (would implement actual sending)
-        console.log('Would send escalation to Telegram group:', telegramRule.targetAddress);
-        console.log('Message:', escalationText);
+        // Send to support group
+        await this.sendToTelegramGroup(telegramRule.targetAddress, escalationText);
 
         // Update conversation status
         await storage.updateConversationStatus(conversationId, 'handoff');
@@ -87,6 +86,35 @@ Reply with: #reply ${conversation.chatId} [your message]
     } catch (error) {
       console.error('Agent reply error:', error);
       throw new Error('Failed to handle agent reply');
+    }
+  }
+
+  private async sendToTelegramGroup(targetAddress: string, message: string): Promise<void> {
+    try {
+      // targetAddress should be in format: "botToken:chatId" or "botToken:@groupusername"
+      const [botToken, chatId] = targetAddress.split(':');
+      
+      if (!botToken || !chatId) {
+        throw new Error('Invalid target address format. Expected: botToken:chatId');
+      }
+
+      // Parse chat ID (could be numeric or @username)
+      const parsedChatId = chatId.startsWith('@') ? chatId : parseInt(chatId);
+      
+      await telegramService.sendMessage(botToken, parsedChatId as number, message);
+      
+      console.log('✅ Escalation sent to Telegram group:', chatId);
+    } catch (error) {
+      console.error('❌ Failed to send escalation to Telegram group:', error);
+      
+      // Fallback: log the escalation for manual handling
+      console.log('📝 Escalation (failed to send):', {
+        target: targetAddress,
+        message,
+        timestamp: new Date().toISOString(),
+      });
+      
+      throw error;
     }
   }
 }

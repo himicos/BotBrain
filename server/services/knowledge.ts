@@ -1,4 +1,5 @@
 import { storage } from '../storage';
+import { embeddingService } from './embeddings';
 import type { KnowledgeSource, Document, Chunk } from '@shared/schema';
 
 export interface KnowledgeIngestionService {
@@ -125,12 +126,17 @@ export class KnowledgeService implements KnowledgeIngestionService {
     const chunks = this.chunkText(content, 500); // ~500 characters per chunk
 
     for (let i = 0; i < chunks.length; i++) {
+      const text = chunks[i];
+      
+      // Generate embedding for the chunk
+      const embedding = await embeddingService.generateEmbedding(text);
+      
       await storage.createChunk({
         tenantId,
         documentId,
         idx: i,
-        text: chunks[i],
-        // embedding would be generated here in production
+        text,
+        embedding: JSON.stringify(embedding),
       });
     }
   }

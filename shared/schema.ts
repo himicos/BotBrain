@@ -96,7 +96,7 @@ export const chunks = pgTable("chunks", {
   documentId: varchar("document_id").references(() => documents.id).notNull(),
   idx: integer("idx").notNull(),
   text: text("text").notNull(),
-  // Note: vector embedding support can be added later with pgvector extension
+  embedding: text("embedding"), // JSON array for embeddings (for systems without pgvector)
 }, (table) => ({
   tenantIdx: index("chunks_tenant_id_idx").on(table.tenantId),
   documentIdx: index("chunks_document_id_idx").on(table.documentId),

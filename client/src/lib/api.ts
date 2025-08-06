@@ -76,6 +76,11 @@ export const api = {
     return response.json();
   },
 
+  async deleteKnowledgeSource(sourceId: string) {
+    const response = await apiRequest('DELETE', `/api/knowledge/${sourceId}`);
+    return response.json();
+  },
+
   // Conversations
   async getConversations() {
     const response = await apiRequest('GET', '/api/conversations');
